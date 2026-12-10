@@ -1,0 +1,66 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #fafafa;
+  --surface: #ffffff;
+  --surface-muted: #f3f1f1;
+  --text: #111111;
+  --text-muted: #575353;
+  --border: #e5e0e0;
+  --maroon: #800000;
+  --maroon-hover: #640000;
+  --maroon-soft: rgba(128, 0, 0, 0.08);
+  --accent-text: #800000;
+  --hero-cta-bg: #800000;
+  --hero-cta-text: #ffffff;
+}
+
+[data-theme="maroon"] {
+  --bg: #800000;
+  --surface: #121214;
+  --surface-muted: #1e1b1c;
+  --text: #ffffff;
+  --text-muted: #f0d4d4;
+  --border: rgba(255, 255, 255, 0.16);
+  --maroon: #800000;
+  --maroon-hover: #a00000;
+  --maroon-soft: rgba(255, 255, 255, 0.14);
+  --accent-text: #ffd1d1;
+  --hero-cta-bg: #111111;
+  --hero-cta-text: #ffffff;
+}
+
+[data-theme="dark"] {
+  --bg: #0b0b0c;
+  --surface: #141416;
+  --surface-muted: #1c1c20;
+  --text: #f7f7f7;
+  --text-muted: #a8a2a2;
+  --border: #27272c;
+  --maroon: #9e1111;
+  --maroon-hover: #b91c1c;
+  --maroon-soft: rgba(158, 17, 17, 0.18);
+  --accent-text: #ff7a7a;
+  --hero-cta-bg: #800000;
+  --hero-cta-text: #ffffff;
+}
+
+html {
+  scroll-behavior: smooth;
+}
+
+body {
+  background-color: var(--bg);
+  color: var(--text);
+  font-family: var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+  transition: background-color 0.25s ease, color 0.25s ease;
+}
+
+.font-display {
+  font-family: var(--font-display), var(--font-sans), sans-serif;
+}
+
+.bg-studio-grid {
+  background-image: radial-gradient(var(--border) 1px, transparent 1px);
+  background-size: 22px 22px;
+}
