@@ -148,7 +148,7 @@ export default function HomePage() {
             <div className="mt-8 flex flex-wrap items-center gap-4 text-xs font-semibold text-[var(--text-muted)]">
               <span>Find Inaan on:</span>
               <a
-                href="https://instagram.com"
+                href="https://www.instagram.com/ini_inaan"
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 transition hover:border-[#800000] hover:text-[#800000]"
@@ -157,7 +157,7 @@ export default function HomePage() {
                 Instagram
               </a>
               <a
-                href="https://tiktok.com"
+                href="https://www.tiktok.com/@_inaan"
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 transition hover:border-[#800000] hover:text-[#800000]"
@@ -166,7 +166,7 @@ export default function HomePage() {
                 TikTok
               </a>
               <a
-                href="https://youtube.com"
+                href="https://youtube.com/@ini_inaan01"
                 target="_blank"
                 rel="noreferrer"
                 className="inline-flex items-center gap-1.5 rounded-lg border border-[var(--border)] bg-[var(--surface)] px-3 py-1.5 transition hover:border-[#800000] hover:text-[#800000]"

@@ -286,13 +286,13 @@ export function OrderAndQueueSection({
                   </button>
 
                   <a
-                    href="https://instagram.com"
+                    href="https://www.instagram.com/ini_inaan"
                     target="_blank"
                     rel="noreferrer"
                     className="inline-flex items-center gap-2 rounded-xl border border-[var(--border)] bg-[var(--surface)] px-4 py-2.5 text-xs font-bold transition hover:border-[#800000]"
                   >
                     <ExternalLink className="h-4 w-4" />
-                    Instagram DM
+                    Instagram DM (@ini_inaan)
                   </a>
 
                   <button
