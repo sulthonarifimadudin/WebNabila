@@ -1,15 +1,18 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import {
   CheckCircle2,
   Clock,
   Copy,
   ExternalLink,
   ListOrdered,
+  Minus,
+  Plus,
   Search,
   Send,
   Sparkles,
+  Trash2,
 } from "lucide-react";
 import {
   ADDONS,
@@ -43,6 +46,15 @@ export interface PublicSettings {
   slotsAvailable: number;
   maxSlots: number;
   announcement: string;
+}
+
+interface OrderItemDraft {
+  style: StyleKey;
+  crop: CropKey;
+  background: BgKey;
+  addons: AddonKey[];
+  referenceLink: string;
+  notes: string;
 }
 
 interface OrderAndQueueSectionProps {
@@ -90,13 +102,9 @@ export function OrderAndQueueSection({
   currency,
   setCurrency,
   style,
-  setStyle,
   crop,
-  setCrop,
   background,
-  setBackground,
   addons,
-  toggleAddon,
   queue,
   settings,
   onOrderCreated,
@@ -106,8 +114,16 @@ export function OrderAndQueueSection({
     "WhatsApp" | "Instagram" | "Discord" | "Email"
   >("Instagram");
   const [contactHandle, setContactHandle] = useState("");
-  const [referenceLink, setReferenceLink] = useState("");
-  const [notes, setNotes] = useState("");
+  const [items, setItems] = useState<OrderItemDraft[]>([
+    {
+      style,
+      crop,
+      background,
+      addons,
+      referenceLink: "",
+      notes: "",
+    },
+  ]);
   const [agreedTos, setAgreedTos] = useState(false);
 
   const [submitting, setSubmitting] = useState(false);
@@ -122,14 +138,80 @@ export function OrderAndQueueSection({
   const [copied, setCopied] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
 
-  const estimate = calculateEstimate({ style, crop, background, addons, currency });
+  // Sync item #1 when user tweaks estimator or picks from portfolio lightbox
+  useEffect(() => {
+    setItems((prev) => {
+      if (prev.length === 0) return prev;
+      const first = prev[0];
+      if (
+        first.style === style &&
+        first.crop === crop &&
+        first.background === background &&
+        first.addons.join(",") === addons.join(",")
+      ) {
+        return prev;
+      }
+      return [{ ...first, style, crop, background, addons }, ...prev.slice(1)];
+    });
+  }, [style, crop, background, addons]);
 
-  const selectedStyleLabel = STYLES.find((s) => s.key === style)?.label ?? style;
-  const selectedCropLabel = CROPS.find((c) => c.key === crop)?.label ?? crop;
-  const selectedBgLabel = BACKGROUNDS.find((b) => b.key === background)?.label ?? background;
-  const selectedAddonLabels = addons
-    .map((k) => ADDONS.find((a) => a.key === k)?.label)
-    .filter(Boolean) as string[];
+  const setQuantity = (nextQty: number) => {
+    const clamped = Math.max(1, Math.min(10, nextQty));
+    setItems((prev) => {
+      if (clamped === prev.length) return prev;
+      if (clamped < prev.length) return prev.slice(0, clamped);
+      const last = prev[prev.length - 1] ?? {
+        style,
+        crop,
+        background,
+        addons: [],
+        referenceLink: "",
+        notes: "",
+      };
+      const added: OrderItemDraft[] = Array.from(
+        { length: clamped - prev.length },
+        () => ({
+          style: last.style,
+          crop: last.crop,
+          background: last.background,
+          addons: [...last.addons],
+          referenceLink: "",
+          notes: "",
+        })
+      );
+      return [...prev, ...added];
+    });
+  };
+
+  const updateItem = (idx: number, patch: Partial<OrderItemDraft>) => {
+    setItems((prev) => prev.map((it, i) => (i === idx ? { ...it, ...patch } : it)));
+  };
+
+  const toggleItemAddon = (idx: number, key: AddonKey) => {
+    setItems((prev) =>
+      prev.map((it, i) => {
+        if (i !== idx) return it;
+        const exists = it.addons.includes(key);
+        return {
+          ...it,
+          addons: exists ? it.addons.filter((k) => k !== key) : [...it.addons, key],
+        };
+      })
+    );
+  };
+
+  const itemEstimates = items.map((it) =>
+    calculateEstimate({
+      style: it.style,
+      crop: it.crop,
+      background: it.background,
+      addons: it.addons,
+      currency,
+    })
+  );
+
+  const grandTotal = itemEstimates.reduce((sum, e) => sum + e.total, 0);
+  const grandDp = Math.round(grandTotal * 0.5);
 
   const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
@@ -146,6 +228,58 @@ export function OrderAndQueueSection({
 
     setSubmitting(true);
     try {
+      const detailedLines = items.map((it, idx) => {
+        const sLabel = STYLES.find((s) => s.key === it.style)?.label ?? it.style;
+        const cLabel = CROPS.find((c) => c.key === it.crop)?.label ?? it.crop;
+        const bLabel = BACKGROUNDS.find((b) => b.key === it.background)?.label ?? it.background;
+        const aLabels = it.addons
+          .map((k) => ADDONS.find((a) => a.key === k)?.label)
+          .filter(Boolean) as string[];
+        const sub = itemEstimates[idx].total;
+        return {
+          idx: idx + 1,
+          sLabel,
+          cLabel,
+          bLabel,
+          aLabels,
+          sub,
+          ref: it.referenceLink.trim(),
+          notes: it.notes.trim(),
+        };
+      });
+
+      const styleField =
+        items.length === 1
+          ? detailedLines[0].sLabel
+          : `${items.length} Gambar (${detailedLines.map((d) => d.sLabel).join(", ")})`;
+      const cropField =
+        items.length === 1
+          ? detailedLines[0].cLabel
+          : detailedLines.map((d) => `#${d.idx} ${d.cLabel}`).join(", ");
+      const bgField =
+        items.length === 1
+          ? detailedLines[0].bLabel
+          : detailedLines.map((d) => `#${d.idx} ${d.bLabel}`).join(", ");
+      const allAddons = Array.from(new Set(detailedLines.flatMap((d) => d.aLabels)));
+      const combinedRef = detailedLines
+        .map((d) => (d.ref ? (items.length > 1 ? `#${d.idx}: ${d.ref}` : d.ref) : ""))
+        .filter(Boolean)
+        .join(" | ");
+      const combinedNotes = detailedLines
+        .map((d) => {
+          const head = `[Gambar #${d.idx}: ${d.sLabel} • ${d.cLabel} • ${d.bLabel}${
+            d.aLabels.length ? ` • ${d.aLabels.join(", ")}` : ""
+          } (${formatMoney(d.sub, currency)})]`;
+          const extra = [
+            d.ref ? `Ref: ${d.ref}` : "",
+            d.notes ? `Catatan: ${d.notes}` : "",
+          ]
+            .filter(Boolean)
+            .join(" | ");
+          return extra ? `${head} ${extra}` : head;
+        })
+        .join("\n");
+
       const res = await fetch("/api/orders", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -153,15 +287,15 @@ export function OrderAndQueueSection({
           clientName,
           contactPlatform,
           contactHandle,
-          style: selectedStyleLabel,
-          crop: selectedCropLabel,
-          background: selectedBgLabel,
-          addons: selectedAddonLabels,
+          style: styleField,
+          crop: cropField,
+          background: bgField,
+          addons: allAddons,
           currency,
-          estimatedTotal: estimate.total,
-          dpAmount: estimate.dp,
-          referenceLink,
-          notes,
+          estimatedTotal: grandTotal,
+          dpAmount: grandDp,
+          referenceLink: combinedRef,
+          notes: combinedNotes,
         }),
       });
       const data = await res.json();
@@ -174,27 +308,41 @@ export function OrderAndQueueSection({
         `Halo Inaan! Saya baru kirim order via web:`,
         `Kode Antrian: #${data.order.code}`,
         `Nama: ${clientName} (${contactPlatform}: ${contactHandle})`,
-        `Paket: ${selectedStyleLabel} • ${selectedCropLabel}`,
-        `Background: ${selectedBgLabel}`,
-        `Add-ons: ${selectedAddonLabels.join(", ") || "None"}`,
-        `Estimasi Total: ${formatMoney(estimate.total, currency)}`,
-        `DP 50%: ${formatMoney(estimate.dp, currency)}`,
-        `Referensi: ${referenceLink || "-"}`,
-        `Catatan: ${notes || "-"}`,
+        `Jumlah Pesanan: ${items.length} Gambar`,
+        ``,
+        ...detailedLines.map(
+          (d) =>
+            `• Gambar #${d.idx}: ${d.sLabel} | ${d.cLabel} | ${d.bLabel}${
+              d.aLabels.length ? ` | Add-ons: ${d.aLabels.join(", ")}` : ""
+            } (${formatMoney(d.sub, currency)})${d.ref ? `\n  Ref: ${d.ref}` : ""}${
+              d.notes ? `\n  Catatan: ${d.notes}` : ""
+            }`
+        ),
+        ``,
+        `Estimasi Total: ${formatMoney(grandTotal, currency)}`,
+        `DP 50%: ${formatMoney(grandDp, currency)}`,
       ].join("\n");
 
       setSubmittedOrder({
         code: data.order.code,
-        total: estimate.total,
-        dp: estimate.dp,
+        total: grandTotal,
+        dp: grandDp,
         currency,
         summaryText,
       });
 
       setClientName("");
       setContactHandle("");
-      setReferenceLink("");
-      setNotes("");
+      setItems([
+        {
+          style,
+          crop,
+          background,
+          addons,
+          referenceLink: "",
+          notes: "",
+        },
+      ]);
       setAgreedTos(false);
       onOrderCreated();
     } catch {
@@ -231,8 +379,8 @@ export function OrderAndQueueSection({
             </h2>
             <p className="mt-1 text-sm text-[var(--text-muted)]">
               {lang === "id"
-                ? "Isi detail komisi di bawah. Pesanan akan langsung masuk ke antrian dengan kode tracking."
-                : "Fill your commission details below. Your order will appear in the live queue with a tracking code."}
+                ? "Bisa pesan lebih dari 1 gambar sekaligus. Setiap gambar bisa diatur detailnya masing-masing."
+                : "Order 1 or multiple artworks at once—each artwork has its own customizable details."}
             </p>
 
             {settings.status === "CLOSED" ? (
@@ -309,6 +457,7 @@ export function OrderAndQueueSection({
                 onSubmit={handleSubmit}
                 className="mt-6 space-y-5 rounded-2xl border border-[var(--border)] bg-[var(--surface)] p-6 shadow-sm"
               >
+                {/* Client Info */}
                 <div className="grid gap-4 sm:grid-cols-2">
                   <div>
                     <label className="block text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
@@ -354,69 +503,49 @@ export function OrderAndQueueSection({
                   </div>
                 </div>
 
-                {/* Spec Selection */}
-                <div className="grid gap-4 sm:grid-cols-3">
+                {/* Quantity & Currency Bar */}
+                <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] p-3.5">
                   <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                      Style
-                    </label>
-                    <select
-                      value={style}
-                      onChange={(e) => setStyle(e.target.value as StyleKey)}
-                      className="mt-1.5 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] px-3 py-2.5 text-sm font-medium outline-none focus:border-[#800000]"
-                    >
-                      {STYLES.map((s) => (
-                        <option key={s.key} value={s.key}>
-                          {s.label}
-                        </option>
-                      ))}
-                    </select>
+                    <p className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                      {lang === "id" ? "Jumlah Gambar Dipesan" : "Number of Artworks"}
+                    </p>
+                    <p className="text-[11px] text-[var(--text-muted)]">
+                      {lang === "id"
+                        ? "Setiap tambahan gambar akan muncul form detailnya"
+                        : "Each artwork gets its own detail configuration"}
+                    </p>
                   </div>
-                  <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                      Crop
-                    </label>
-                    <select
-                      value={crop}
-                      onChange={(e) => setCrop(e.target.value as CropKey)}
-                      className="mt-1.5 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] px-3 py-2.5 text-sm font-medium outline-none focus:border-[#800000]"
-                    >
-                      {CROPS.map((c) => (
-                        <option key={c.key} value={c.key}>
-                          {c.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                  <div>
-                    <label className="block text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                      Background
-                    </label>
-                    <select
-                      value={background}
-                      onChange={(e) => setBackground(e.target.value as BgKey)}
-                      className="mt-1.5 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] px-3 py-2.5 text-sm font-medium outline-none focus:border-[#800000]"
-                    >
-                      {BACKGROUNDS.map((b) => (
-                        <option key={b.key} value={b.key}>
-                          {b.label}
-                        </option>
-                      ))}
-                    </select>
-                  </div>
-                </div>
 
-                {/* Addons + Currency */}
-                <div>
-                  <div className="flex items-center justify-between">
-                    <label className="text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                      Add-ons
-                    </label>
-                    <div className="flex gap-1 text-xs font-bold">
+                  <div className="flex items-center gap-3">
+                    <div className="flex items-center gap-1 rounded-xl border border-[var(--border)] bg-[var(--surface)] p-1">
+                      <button
+                        type="button"
+                        onClick={() => setQuantity(items.length - 1)}
+                        disabled={items.length <= 1}
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-lg transition hover:bg-[var(--surface-muted)] disabled:opacity-40"
+                        aria-label="Kurangi jumlah"
+                      >
+                        <Minus className="h-3.5 w-3.5" />
+                      </button>
+                      <span className="min-w-8 text-center font-display text-sm font-bold">
+                        {items.length}
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setQuantity(items.length + 1)}
+                        disabled={items.length >= 10}
+                        className="inline-flex h-7 w-7 items-center justify-center rounded-lg bg-[#800000] text-white transition hover:bg-[#640000] disabled:opacity-40"
+                        aria-label="Tambah jumlah"
+                      >
+                        <Plus className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+
+                    <div className="flex gap-1 rounded-lg border border-[var(--border)] bg-[var(--surface)] p-0.5 text-xs font-bold">
                       <button
                         type="button"
                         onClick={() => setCurrency("IDR")}
-                        className={`rounded-md px-2 py-0.5 ${
+                        className={`rounded-md px-2 py-1 ${
                           currency === "IDR" ? "bg-[#800000] text-white" : "text-[var(--text-muted)]"
                         }`}
                       >
@@ -425,7 +554,7 @@ export function OrderAndQueueSection({
                       <button
                         type="button"
                         onClick={() => setCurrency("USD")}
-                        className={`rounded-md px-2 py-0.5 ${
+                        className={`rounded-md px-2 py-1 ${
                           currency === "USD" ? "bg-[#800000] text-white" : "text-[var(--text-muted)]"
                         }`}
                       >
@@ -433,67 +562,188 @@ export function OrderAndQueueSection({
                       </button>
                     </div>
                   </div>
-                  <div className="mt-2 flex flex-wrap gap-2">
-                    {ADDONS.map((a) => {
-                      const active = addons.includes(a.key);
-                      return (
-                        <button
-                          key={a.key}
-                          type="button"
-                          onClick={() => toggleAddon(a.key)}
-                          className={`rounded-xl border px-3 py-1.5 text-xs font-semibold transition ${
-                            active
-                              ? "border-[#800000] bg-[#800000] text-white"
-                              : "border-[var(--border)] bg-[var(--surface-muted)] text-[var(--text-muted)]"
-                          }`}
-                        >
-                          {a.label} ({a.tag})
-                        </button>
-                      );
-                    })}
-                  </div>
                 </div>
 
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                    {lang === "id"
-                      ? "Link Referensi (Google Drive / Pinterest / Img)"
-                      : "Reference Link (Google Drive / Pinterest)"}
-                  </label>
-                  <input
-                    type="text"
-                    value={referenceLink}
-                    onChange={(e) => setReferenceLink(e.target.value)}
-                    placeholder="https://drive.google.com/..."
-                    className="mt-1.5 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] px-3.5 py-2.5 text-sm outline-none transition focus:border-[#800000]"
-                  />
-                </div>
+                {/* Per-Artwork Detail Cards */}
+                <div className="space-y-4">
+                  {items.map((item, idx) => {
+                    const est = itemEstimates[idx];
+                    return (
+                      <div
+                        key={idx}
+                        className="space-y-4 rounded-2xl border border-[var(--border)] bg-[var(--surface-muted)]/50 p-4"
+                      >
+                        <div className="flex items-center justify-between gap-2 border-b border-[var(--border)] pb-2.5">
+                          <div className="flex items-center gap-2">
+                            <span className="inline-flex h-6 w-6 items-center justify-center rounded-full bg-[#800000] text-xs font-bold text-white">
+                              {idx + 1}
+                            </span>
+                            <span className="font-display text-sm font-bold">
+                              {lang === "id" ? `Detail Gambar #${idx + 1}` : `Artwork #${idx + 1}`}
+                            </span>
+                          </div>
+                          <div className="flex items-center gap-2">
+                            <span className="rounded-lg bg-[#111111] px-2.5 py-1 text-xs font-bold text-white">
+                              {formatMoney(est.total, currency)}
+                            </span>
+                            {items.length > 1 && (
+                              <button
+                                type="button"
+                                onClick={() =>
+                                  setItems((prev) => prev.filter((_, i) => i !== idx))
+                                }
+                                title="Hapus gambar ini"
+                                className="rounded-lg p-1 text-red-500 transition hover:bg-red-500/10"
+                              >
+                                <Trash2 className="h-4 w-4" />
+                              </button>
+                            )}
+                          </div>
+                        </div>
 
-                <div>
-                  <label className="block text-xs font-bold uppercase tracking-wider text-[var(--text-muted)]">
-                    {lang === "id" ? "Deskripsi & Detail Pose / Ekspresi" : "Brief & Pose / Expression"}
-                  </label>
-                  <textarea
-                    rows={3}
-                    value={notes}
-                    onChange={(e) => setNotes(e.target.value)}
-                    placeholder={
-                      lang === "id"
-                        ? "Jelaskan karakter, pose, mood warna, atau detail pakaian..."
-                        : "Describe your character, pose, mood, or outfit details..."
-                    }
-                    className="mt-1.5 w-full rounded-xl border border-[var(--border)] bg-[var(--surface-muted)] px-3.5 py-2.5 text-sm outline-none transition focus:border-[#800000]"
-                  />
+                        {/* Spec Selection */}
+                        <div className="grid gap-3 sm:grid-cols-3">
+                          <div>
+                            <label className="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                              Style
+                            </label>
+                            <select
+                              value={item.style}
+                              onChange={(e) =>
+                                updateItem(idx, { style: e.target.value as StyleKey })
+                              }
+                              className="mt-1 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs font-semibold outline-none focus:border-[#800000]"
+                            >
+                              {STYLES.map((s) => (
+                                <option key={s.key} value={s.key}>
+                                  {s.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                              Crop
+                            </label>
+                            <select
+                              value={item.crop}
+                              onChange={(e) =>
+                                updateItem(idx, { crop: e.target.value as CropKey })
+                              }
+                              className="mt-1 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs font-semibold outline-none focus:border-[#800000]"
+                            >
+                              {CROPS.map((c) => (
+                                <option key={c.key} value={c.key}>
+                                  {c.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                              Background
+                            </label>
+                            <select
+                              value={item.background}
+                              onChange={(e) =>
+                                updateItem(idx, { background: e.target.value as BgKey })
+                              }
+                              className="mt-1 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs font-semibold outline-none focus:border-[#800000]"
+                            >
+                              {BACKGROUNDS.map((b) => (
+                                <option key={b.key} value={b.key}>
+                                  {b.label}
+                                </option>
+                              ))}
+                            </select>
+                          </div>
+                        </div>
+
+                        {/* Add-ons */}
+                        <div>
+                          <label className="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                            Add-ons
+                          </label>
+                          <div className="mt-1.5 flex flex-wrap gap-1.5">
+                            {ADDONS.map((a) => {
+                              const active = item.addons.includes(a.key);
+                              return (
+                                <button
+                                  key={a.key}
+                                  type="button"
+                                  onClick={() => toggleItemAddon(idx, a.key)}
+                                  className={`rounded-lg border px-2.5 py-1 text-[11px] font-semibold transition ${
+                                    active
+                                      ? "border-[#800000] bg-[#800000] text-white"
+                                      : "border-[var(--border)] bg-[var(--surface)] text-[var(--text-muted)]"
+                                  }`}
+                                >
+                                  {a.label} ({a.tag})
+                                </button>
+                              );
+                            })}
+                          </div>
+                        </div>
+
+                        {/* Reference & Notes per item */}
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <div>
+                            <label className="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                              {lang === "id" ? "Link Referensi" : "Reference Link"}
+                            </label>
+                            <input
+                              type="text"
+                              value={item.referenceLink}
+                              onChange={(e) =>
+                                updateItem(idx, { referenceLink: e.target.value })
+                              }
+                              placeholder="https://drive.google.com/..."
+                              className="mt-1 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs outline-none transition focus:border-[#800000]"
+                            />
+                          </div>
+                          <div>
+                            <label className="block text-[11px] font-bold uppercase tracking-wider text-[var(--text-muted)]">
+                              {lang === "id" ? "Pose / Catatan" : "Pose / Notes"}
+                            </label>
+                            <input
+                              type="text"
+                              value={item.notes}
+                              onChange={(e) => updateItem(idx, { notes: e.target.value })}
+                              placeholder={
+                                lang === "id"
+                                  ? "Ekspresi, outfit, mood warna..."
+                                  : "Expression, outfit, mood..."
+                              }
+                              className="mt-1 w-full rounded-xl border border-[var(--border)] bg-[var(--surface)] px-3 py-2 text-xs outline-none transition focus:border-[#800000]"
+                            />
+                          </div>
+                        </div>
+                      </div>
+                    );
+                  })}
+
+                  {items.length < 10 && (
+                    <button
+                      type="button"
+                      onClick={() => setQuantity(items.length + 1)}
+                      className="flex w-full items-center justify-center gap-2 rounded-xl border border-dashed border-[var(--border)] py-2.5 text-xs font-bold text-[var(--text-muted)] transition hover:border-[#800000] hover:text-[var(--text)]"
+                    >
+                      <Plus className="h-3.5 w-3.5" />
+                      {lang === "id" ? "Tambah Gambar Lagi" : "Add Another Artwork"}
+                    </button>
+                  )}
                 </div>
 
                 {/* Live Price Bar */}
                 <div className="flex flex-wrap items-center justify-between gap-3 rounded-xl bg-[#111111] px-4 py-3 text-white">
                   <div>
                     <span className="text-[11px] uppercase tracking-wider text-white/60">
-                      {lang === "id" ? "Estimasi Total" : "Estimated Total"}
+                      {lang === "id"
+                        ? `Estimasi Total (${items.length} Gambar)`
+                        : `Estimated Total (${items.length} Artwork${items.length > 1 ? "s" : ""})`}
                     </span>
                     <p className="font-display text-xl font-bold">
-                      {formatMoney(estimate.total, currency)}
+                      {formatMoney(grandTotal, currency)}
                     </p>
                   </div>
                   <div className="text-right">
@@ -501,7 +751,7 @@ export function OrderAndQueueSection({
                       DP 50%
                     </span>
                     <p className="text-sm font-bold text-[#ff8585]">
-                      {formatMoney(estimate.dp, currency)}
+                      {formatMoney(grandDp, currency)}
                     </p>
                   </div>
                 </div>
@@ -637,4 +887,3 @@ export function OrderAndQueueSection({
     </section>
   );
 }
-
